@@ -286,8 +286,17 @@
   }
 
   // ------------------------------------------------------------------ AI
+  // Each fighter's CPU plays differently: brawlers rush, zoners keep distance and spam ki, technicians guard and vanish.
+  const AI_STYLE = {
+    kairo: { press: 0.6 }, rhen: { press: 0.72, guard: 0.8 }, mira: { press: 0.7, guard: 1.2 }, nx9: { press: 0.3, blast: 1.8 },
+    zorath: { press: 0.4, blast: 1.5, sup: 1.4 }, kragor: { press: 0.9, guard: 0.5 }, mogra: { press: 0.8, guard: 0.7 },
+    valdris: { press: 0.5, guard: 1.5, sup: 1.3 }, oriel: { press: 0.55, guard: 1.8 }, brax: { press: 0.8 }, nyx: { press: 0.35, blast: 1.6 },
+  };
+  // ------------------------------------------------------------------
   class AI {
-    constructor(level) {
+    constructor(level, style) {
+      // personality: press = how often it rushes in, blast = ki-blast rate, guard = defensive reflexes, sup = super usage
+      this.style = Object.assign({ press: 0.6, blast: 1, guard: 1, sup: 1 }, style || {});
       this.d = clamp(level, 0.05, 1);
       this.think = 0;
       this.plan = 'press';
@@ -359,7 +368,7 @@
       }
       if (thinkNow) {
         const melee = MELEE.includes(o.state) && dist < 7;
-        if (melee && Math.random() < d * 0.75) {
+        if (melee && Math.random() < d * 0.75 * this.style.guard) {
           this.guardHold = rand(0.25, 0.6);
           inp.guardP = inp.guard = true;
           return inp;
@@ -420,7 +429,7 @@
           return inp;
         }
         if (this.planT <= 0) {
-          this.plan = Math.random() < 0.55 + d * 0.15 ? 'press' : 'zone';
+          this.plan = Math.random() < this.style.press + d * 0.1 ? 'press' : 'zone';
           this.planT = rand(2.5, 6);
           if (Math.random() < 0.4) this.strafe *= -1;
         }
@@ -441,7 +450,7 @@
         inp.mx = this.strafe;
         if (this.blastT <= 0 && f.ki > 50 && dist < 60) {
           inp.blastP = true;
-          this.blastT = rand(0.18, 0.6 - d * 0.3);
+          this.blastT = rand(0.18, 0.6 - d * 0.3) / this.style.blast;
         }
       }
       const dy = o.pos.y - f.pos.y;
@@ -508,10 +517,10 @@
       this.p1.opp = this.p2;
       this.p2.opp = this.p1;
       if (opts.p2.ai != null) {
-        this.p2.ai = new AI(opts.p2.ai);
+        this.p2.ai = new AI(opts.p2.ai, AI_STYLE[opts.p2.id]);
         this.p2.ai.lockForms = !!opts.lockEnemyForms;
       }
-      if (opts.p1.ai != null) this.p1.ai = new AI(opts.p1.ai);
+      if (opts.p1.ai != null) this.p1.ai = new AI(opts.p1.ai, AI_STYLE[opts.p1.id]);
       this.camPos = v3().set(0, 5, -32);
       this.camLook = v3();
       this.intro = 2.2;
@@ -563,6 +572,7 @@
         if (this.slowT <= 0) this.slow = 1;
       }
       let w = dt * this.slow;
+      if (inp) for (const k of ['rushP', 'smashP', 'blastP', 'guardP', 'dashP', 'transformP']) if (inp[k]) (this.pending = this.pending || {})[k] = true;
       if (this.freeze > 0) {
         this.freeze -= dt;
         w = 0;
@@ -577,7 +587,9 @@
       if (w > 0 && !this.over) {
         this.time += w;
         this.stats.time = this.time;
-        const i1 = p1.ai ? p1.ai.intent(this, p1, p2, w) : inp || {};
+        // presses made during hit-pause (or while paused for a moment) are kept and delivered on the next live frame
+        const i1 = p1.ai ? p1.ai.intent(this, p1, p2, w) : Object.assign({}, inp || {}, this.pending || {});
+        this.pending = null;
         const i2 = p2.dummy ? this.dummyIntent(p2) : p2.ai ? p2.ai.intent(this, p2, p1, w) : {};
         this.updateFighter(p1, p2, i1, w);
         this.updateFighter(p2, p1, i2, w);
@@ -668,7 +680,7 @@
       fwdH.normalize();
       if (!['knock', 'ko', 'held'].includes(f.state)) f.yaw = lerpAngle(f.yaw, Math.atan2(fwdH.x, fwdH.z), 1 - Math.exp(-dt * 14));
       const right = D3.set(-fwdH.z, 0, fwdH.x); // camera-right relative to facing
-      const spd = 15 * this.spdMult(f);
+      const spd = 19 * this.spdMult(f);
       const canBurst = ['free', 'hitstun', 'knock', 'charge', 'guard', 'stagger'].includes(f.state);
       if (inp.mod && inp.guardP && canBurst && f.skill >= 2) return this.burst(f, o);
 
@@ -721,7 +733,7 @@
           }
           desired.multiplyScalar(s);
           desired.y += ((inp.rise ? 1 : 0) - (inp.sink ? 1 : 0)) * spd * 0.85;
-          f.vel.lerp(desired, 1 - Math.exp(-dt * 9));
+          f.vel.lerp(desired, 1 - Math.exp(-dt * 20));
           f.step.multiplyScalar(Math.exp(-dt * 7));
           f.pos.addScaledVector(f.vel, dt).addScaledVector(f.step, dt);
           f.moveAura = inp.dash && moving ? 0.7 : 0;
@@ -730,8 +742,13 @@
         case 'charge': {
           f.vel.multiplyScalar(Math.exp(-dt * 8));
           f.pos.addScaledVector(f.vel, dt);
-          if (!inp.charge) {
+          if (!inp.charge || (inp.rushP && !inp.mod)) {
             this.set(f, 'free');
+            if (inp.rushP) {
+              f.combo = 0;
+              if (dist > 2.4 && dist < 34) this.set(f, 'rushDash', 0.6);
+              else this.startAttack(f);
+            }
             break;
           }
           f.ki = Math.min(KI_MAX, f.ki + 135 * dt);
@@ -746,7 +763,12 @@
         case 'guard': {
           f.vel.multiplyScalar(Math.exp(-dt * 10));
           f.pos.addScaledVector(f.vel, dt);
-          if (!inp.guard) this.set(f, 'free');
+          if (inp.rushP && !inp.mod) {
+            f.combo = 0;
+            if (dist > 2.4 && dist < 34) this.set(f, 'rushDash', 0.6);
+            else this.startAttack(f);
+          } else if (inp.smashP && !inp.mod) this.set(f, 'smashCharge', 1.0);
+          else if (!inp.guard) this.set(f, 'free');
           break;
         }
         case 'rushDash': {
@@ -765,12 +787,21 @@
           const fin = f.combo === 4;
           if (dist > 1.7) f.pos.addScaledVector(dir, dt * 14);
           f.vel.multiplyScalar(Math.exp(-dt * 12));
-          if (f.st > 0.12 && inp.rushP) f.queued = true;
+          // after a finisher knocks them away, pressing rush cancels the recovery into a vanish chase
+          if (fin && f.hitDone && inp.rushP && this.canChase(f, o)) {
+            this.vanishChase(f, o);
+            break;
+          }
+          if (inp.rushP || (inp.rush && f.st > 0.14)) f.queued = true;
+          if (fin) f.finInp = { rise: inp.rise, sink: inp.sink, mx: inp.mx };
           if (!f.hitDone && f.st >= 0.08) {
             f.hitDone = true;
             if (dist < 3.0) {
               const dmg = [230, 230, 270, 290, 470][f.combo];
-              this.hit(f, o, fin ? { dmg, kb: 34, dir: t4.copy(dir).add(t2.set(0, 0.18, 0)).normalize(), heavy: true } : { dmg, stun: 0.42, push: 3, dir: t4.copy(dir) });
+              if (fin) {
+                const fd = this.finisher(f, dir, t4.copy(dir).add(t2.set(0, 0.18, 0)).normalize());
+                this.hit(f, o, { dmg: dmg + (fd.kind ? 80 : 0), kb: 36, dir: fd.dir, heavy: true, finisher: true });
+              } else this.hit(f, o, { dmg, stun: 0.42, push: 3, dir: t4.copy(dir) });
             } else ZB.audio.play('whiff');
           }
           if (f.st >= f.dur) {
@@ -799,17 +830,23 @@
           if (f.st > 0.3 && Math.random() < dt * 20) this.fx.spawn(t4.copy(f.c), t1.set(rand(-3, 3), rand(-3, 3), rand(-3, 3)), f.model.form.aura, 0.5, 0.25);
           if (!inp.smash || f.st >= f.dur) {
             f.cur = { p: Math.min(1, f.st / f.dur) };
+            f.finInp = { rise: inp.rise, sink: inp.sink, mx: inp.mx };
             this.set(f, 'smash', 0.45);
           }
           break;
         }
         case 'smash': {
+          if (f.hitDone && inp.rushP && this.canChase(f, o)) {
+            this.vanishChase(f, o);
+            break;
+          }
           if (f.st < 0.14 && dist > 1.8) f.pos.addScaledVector(dir, dt * (28 + 20 * f.cur.p));
           if (!f.hitDone && f.st >= 0.13) {
             f.hitDone = true;
             if (dist < 3.4) {
               const p = f.cur.p;
-              this.hit(f, o, { dmg: 450 + 750 * p, kb: 28 + 26 * p, dir: t4.copy(dir).add(t2.set(0, 0.25, 0)).normalize(), heavy: true, guardBreak: p > 0.6 });
+              const fd = this.finisher(f, dir, t4.copy(dir).add(t2.set(0, 0.25, 0)).normalize());
+              this.hit(f, o, { dmg: 450 + 750 * p + (fd.kind ? 120 : 0), kb: 28 + 26 * p + (fd.kind ? 6 : 0), dir: fd.dir, heavy: true, guardBreak: p > 0.6, finisher: true });
             } else ZB.audio.play('whiff');
           }
           if (f.st >= f.dur) this.set(f, 'free');
@@ -903,7 +940,7 @@
               this.set(o, 'held');
               f.cur.hits = 0;
               f.vel.set(0, 0, 0);
-              this.cine = { who: f, t: 0, dur: f.dur, mode: 'side' };
+              if (f === this.p1 || o === this.p1) this.cine = { who: f, t: 0, dur: f.dur, mode: 'side' };
             }
           } else if (f.st >= f.dur) this.set(f, 'free');
           break;
@@ -1041,6 +1078,20 @@
       f.opp.chain = 0;
       f.vel.multiplyScalar(0.2);
     }
+    // Heavy finishers can be aimed: hold rise for a launcher, sink for a spike, left/right for a side whip.
+    finisher(f, dir, base) {
+      const fi = f.finInp || {};
+      f.finInp = null;
+      let d = base.clone(), kind = null;
+      if (fi.rise) { d.copy(dir).setY(0).multiplyScalar(0.25).add(t3.set(0, 1, 0)).normalize(); kind = 'LAUNCHER!'; }
+      else if (fi.sink) { d.copy(dir).setY(0).multiplyScalar(0.3).add(t3.set(0, -1, 0)).normalize(); kind = 'SPIKE!'; }
+      else if (fi.mx) { d.set(-dir.z * Math.sign(fi.mx), 0.1, dir.x * Math.sign(fi.mx)).addScaledVector(dir, 0.35).normalize(); kind = 'SIDE WHIP!'; }
+      if (kind && f === this.p1) this.banner(f, kind, 'small');
+      return { dir: d, kind };
+    }
+    canChase(f, o) {
+      return o.state === 'knock' && o.st < 0.75 && f.ki >= 40 && f.chain < 3;
+    }
     startAttack(f, cont) {
       this.set(f, 'attack', f.combo === 4 ? 0.42 : 0.27);
       f.queued = false;
@@ -1119,7 +1170,7 @@
     startTransform(f, to) {
       this.set(f, 'transform', 1.5);
       f.cur = { to };
-      this.cine = { who: f, t: 0, dur: 1.5, mode: 'orbit' };
+      if (f === this.p1) this.cine = { who: f, t: 0, dur: 1.1, mode: 'orbit' };
       ZB.audio.play('transform');
     }
     useSuper(f, o, idx) {
@@ -1139,7 +1190,7 @@
         if (this.post) this.post.flash = 0.25;
         this.ui.letterbox && this.ui.letterbox(1.6);
       }
-      this.cine = { who: f, t: 0, dur: ult ? 1.0 : 0.55, mode: 'front' };
+      if (f === this.p1 && ult) this.cine = { who: f, t: 0, dur: 0.9, mode: 'front' };
       switch (s.type) {
         case 'beam': this.set(f, 'beamWind', ult ? 1.0 : 0.7); ZB.audio.play('beamStart'); break;
         case 'rush': this.set(f, 'rushWind', 0.3); ZB.audio.play('charge'); break;
@@ -1206,6 +1257,11 @@
         if (h.heavy) {
           this.fx.ring(t.c, 0.6, 0xffffff, h.dir, 22);
           this.fx.light(t.c, a.model.form.aura, 6, 14, 0.2);
+          if (a === this.p1 || t === this.p1) this.fovKick = Math.min(this.fovKick || 0, h.finisher ? -7 : -3.5);
+          if (h.finisher) {
+            this.slowmo(0.35, 0.22);
+            if (this.post) this.post.flash = Math.max(this.post.flash, 0.12);
+          }
         }
         ZB.audio.play(h.heavy ? 'heavy' : 'hit');
         this.freeze = Math.max(this.freeze, h.heavy ? 0.09 : 0.045);
@@ -1234,6 +1290,10 @@
       a.comboHits = (a.hitClock > this.time - 1.6 ? a.comboHits : 0) + 1;
       a.hitClock = this.time;
       this.ui.combo && this.ui.combo(a.team, a.comboHits, Math.round(dmg));
+      if (this.ui.dmgNum && dmg >= 20) {
+        const v = t3.copy(t.c).project(this.cam);
+        if (v.z < 1) this.ui.dmgNum((v.x + 1) / 2, (1 - v.y) / 2, Math.round(dmg), dmg > 600, a === this.p1);
+      }
       if (t.hp <= 0) this.ko(a, t, h);
     }
     vanishCounter(t, a) {
@@ -1816,14 +1876,21 @@
         this.camPos.lerp(pos, 1 - Math.exp(-dt * 5));
         this.camLook.lerp(look, 1 - Math.exp(-dt * 8));
       } else {
-        const d = t3.subVectors(o.c, p.c), dist = d.length();
-        d.normalize();
-        const back = dist < 4 ? 8.5 : 7.2, rgt = t4.set(-d.z, 0, d.x).normalize();
-        pos.copy(p.c).addScaledVector(d, -back).addScaledVector(UP, 2.1 - d.y * 2).addScaledVector(rgt, -1.4);
+        // azimuth toward the opponent, turned at a limited speed so dashing past them never whips the camera around
+        const d = t3.subVectors(o.c, p.c), dist = d.length(), flat = Math.hypot(d.x, d.z);
+        const want = Math.atan2(d.x, d.z);
+        if (this.camYaw == null) this.camYaw = want;
+        let dy = ((want - this.camYaw + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+        const maxTurn = (flat < 3 ? 1.2 : 3.2) * dt;
+        this.camYaw += Math.max(-maxTurn, Math.min(maxTurn, dy));
+        const fwd = t4.set(Math.sin(this.camYaw), 0, Math.cos(this.camYaw));
+        const height = d.y, back = 7.6 + Math.min(4, Math.abs(height) * 0.22) + (dist < 4 ? 1.2 : 0);
+        pos.copy(p.c).addScaledVector(fwd, -back).add(t2.set(-fwd.z * 1.3, 2.0 - Math.max(-3, Math.min(3, height * 0.25)), fwd.x * 1.3));
         if (pos.y < 0.6) pos.y = 0.6;
-        look.copy(p.c).lerp(o.c, dist > 30 ? 0.35 : 0.6);
-        this.camPos.lerp(pos, 1 - Math.exp(-dt * (this.intro > 0 ? 2 : 8)));
-        this.camLook.lerp(look, 1 - Math.exp(-dt * 10));
+        // look between the two, but never so far that the player leaves the frame
+        look.copy(p.c).addScaledVector(d, Math.min(0.55, 9 / Math.max(1, dist)));
+        this.camPos.lerp(pos, 1 - Math.exp(-dt * (this.intro > 0 ? 2 : 7)));
+        this.camLook.lerp(look, 1 - Math.exp(-dt * 9));
       }
       if (this.intro > 0) {
         const a = this.intro * 0.9;
@@ -1836,6 +1903,18 @@
         this.shake = Math.max(0, this.shake - dt * 3);
       }
       cam.lookAt(this.camLook);
+      // zoom punch on big hits
+      this.fovKick = (this.fovKick || 0) * Math.exp(-dt * 7);
+      const fov = 62 + this.fovKick;
+      if (Math.abs(cam.fov - fov) > 0.01) {
+        cam.fov = fov;
+        cam.updateProjectionMatrix();
+      }
+      // where the opponent is on screen (for the HUD marker / off-screen arrow) and whether a chase is available
+      cam.updateMatrixWorld();
+      const sv = t4.copy(o.c).setY(o.c.y + 1.3).project(cam);
+      this.oppScreen = { x: (sv.x + 1) / 2, y: (1 - sv.y) / 2, behind: sv.z > 1 };
+      this.chaseReady = !this.over && (p.state === 'free' || ((p.state === 'smash' || p.state === 'attack') && p.hitDone)) && this.canChase(p, o);
       const mid = t3.copy(p.pos).lerp(o.pos, 0.5);
       this.sun.position.set(mid.x + 30, mid.y + 60, mid.z + 20);
       this.sun.target.position.copy(mid);

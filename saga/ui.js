@@ -665,6 +665,17 @@
       H.toast.classList.add('show');
       toastT = 1.6;
     },
+    // floating damage numbers
+    dmgNum(x, y, n, big, mine) {
+      const el = document.createElement('div');
+      el.className = 'dmg' + (big ? ' big' : '') + (mine ? ' mine' : '');
+      el.textContent = n;
+      el.style.left = (x * 100).toFixed(2) + '%';
+      el.style.top = (y * 100).toFixed(2) + '%';
+      el.style.setProperty('--dx', (Math.random() * 60 - 30).toFixed(0) + 'px');
+      $('#dmgLayer').appendChild(el);
+      setTimeout(() => el.remove(), 900);
+    },
     combo(team, n, dmg) {
       if (n < 2) return;
       const el = team === 0 ? H.combo1 : H.combo2;
@@ -694,7 +705,28 @@
     H.mash.classList.add('hidden');
     H.banner.className = '';
   }
+  let superCue = 0;
   function hudUpdate(b, inp, dt) {
+    // opponent marker / off-screen arrow
+    const os = b.oppScreen, mark = $('#oppMark'), arrow = $('#oppArrow');
+    if (os && !b.over && b.intro <= 0) {
+      const on = !os.behind && os.x > 0.04 && os.x < 0.96 && os.y > 0.1 && os.y < 0.94;
+      mark.style.display = on ? 'block' : 'none';
+      arrow.style.display = on ? 'none' : 'block';
+      if (on) mark.style.transform = `translate(${(os.x * innerWidth).toFixed(0)}px, ${(os.y * innerHeight).toFixed(0)}px)`;
+      else {
+        let ax = os.x - 0.5, ay = os.y - 0.5;
+        if (os.behind) { ax = -ax; ay = Math.abs(ay) + 0.3; }
+        const k = 0.42 / Math.max(Math.abs(ax), Math.abs(ay), 0.001);
+        const px = (0.5 + ax * k) * innerWidth, py = (0.5 + ay * k) * innerHeight;
+        arrow.style.transform = `translate(${px.toFixed(0)}px, ${py.toFixed(0)}px) rotate(${Math.atan2(ay, ax).toFixed(3)}rad)`;
+      }
+    } else mark.style.display = arrow.style.display = 'none';
+    $('#chase').classList.toggle('hidden', !b.chaseReady);
+    // short cue when a super becomes affordable
+    const cheapest = Math.min(...b.p1.def.supers.map((s) => s.cost));
+    if (b.p1.ki >= cheapest && superCue < cheapest && !b.over) hooks.toast(`Super ready \u2014 X + F / G`);
+    superCue = b.p1.ki;
     for (const [f, n] of [[b.p1, 1], [b.p2, 2]]) {
       const hp = (clamp(f.hp / f.maxHp, 0, 1) * 100).toFixed(1) + '%';
       if (H[`h${n}hp`].style.width !== hp) {
@@ -937,7 +969,7 @@
     el.innerHTML = [
       ['F / J', 'Rush combo (tap up to 5 times)'], ['G / K', 'Smash — hold to charge, breaks guard'], ['R / L', 'Ki blast'], ['E / I (hold)', 'Charge ki — keep holding at full for SPARKING'],
       ['Q / O', 'Guard — tap right before a hit to VANISH'], ['Shift', 'Step dodge / hold to boost'], ['F / J after knockback', 'Vanish chase (40 ki)'],
-      ['X+F / U+J', d.supers[0].name], ['X+G / U+K', d.supers[1].name], ['X+R / U+L', d.ultimate.name + ' (Sparking only)'], ['X+Q / U+O', 'Burst — escape combos (2 orbs)'], ['Z / T', 'Transform (skill orbs)'], ['X+Z / U+T', 'Jump to your highest affordable form (+1 orb)'],
+      ['X+F / U+J', d.supers[0].name], ['X+G / U+K', d.supers[1].name], ['X+R / U+L', d.ultimate.name + ' (Sparking only)'], ['X+Q / U+O', 'Burst — escape combos (2 orbs)'], ['Hold Space / C / A,D', 'Aim a smash or 5th hit: launcher / spike / side whip'], ['Left / right / middle click', 'Rush / ki blast / smash'], ['Z / T', 'Transform (skill orbs)'], ['X+Z / U+T', 'Jump to your highest affordable form (+1 orb)'],
     ].map(([k, t]) => `<div><b>${esc(k)}</b> — ${esc(t)}</div>`).join('');
     el.classList.toggle('hidden');
   });

@@ -6,7 +6,7 @@
     up: ['KeyW', 'ArrowUp'], down: ['KeyS', 'ArrowDown'], left: ['KeyA', 'ArrowLeft'], right: ['KeyD', 'ArrowRight'],
     rise: ['Space'], sink: ['KeyC', 'ControlLeft'], dash: ['ShiftLeft', 'ShiftRight'],
     // every action also sits right around WASD so one hand can play: F rush, G smash, R blast, E charge, Q guard, X super, Z transform
-    rush: ['KeyF', 'KeyJ'], smash: ['KeyG', 'KeyK'], blast: ['KeyR', 'KeyL'], charge: ['KeyE', 'KeyI'], guard: ['KeyQ', 'KeyO'], mod: ['KeyX', 'KeyU'], transform: ['KeyZ', 'KeyT', 'KeyH'], pause: ['Escape', 'KeyP'],
+    rush: ['KeyF', 'KeyJ', 'Mouse0'], smash: ['KeyG', 'KeyK', 'Mouse1'], blast: ['KeyR', 'KeyL', 'Mouse2'], charge: ['KeyE', 'KeyI'], guard: ['KeyQ', 'KeyO'], mod: ['KeyX', 'KeyU'], transform: ['KeyZ', 'KeyT', 'KeyH'], pause: ['Escape', 'KeyP'],
   };
   const touch = { mx: 0, mz: 0 };
   const touchBtn = {};
@@ -17,6 +17,17 @@
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
   });
   addEventListener('keyup', (e) => keys.delete(e.code));
+  // mouse: left = rush, right = ki blast, middle = smash (only over the 3D view, so menus keep working)
+  addEventListener('mousedown', (e) => {
+    if (e.target && e.target.id === 'gl') {
+      keys.add('Mouse' + e.button);
+      e.preventDefault();
+    }
+  });
+  addEventListener('mouseup', (e) => keys.delete('Mouse' + e.button));
+  addEventListener('contextmenu', (e) => {
+    if (e.target && e.target.id === 'gl') e.preventDefault();
+  });
   addEventListener('blur', () => keys.clear());
   const k = (name) => KEYMAP[name].some((c) => keys.has(c));
 

@@ -290,3 +290,16 @@ body.touch #superList { bottom: 130px; }
 .rec-stats { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; margin-top: 10px; }
 .rec-stats b { color: var(--gold2); text-align: right; }
 @media (max-width: 700px) { .shop-cols, .bracket { grid-template-columns: 1fr; } }
+
+/* ---------- fight feedback ---------- */
+#dmgLayer { position: absolute; inset: 0; overflow: hidden; }
+.dmg { position: absolute; transform: translate(-50%, -50%); font-family: 'Bangers', cursive; font-size: 26px; color: #fff; text-shadow: 0 2px 0 #000, 0 0 8px rgba(0, 0, 0, 0.6); animation: dmgpop 0.9s ease-out forwards; pointer-events: none; }
+.dmg.mine { color: var(--gold2); }
+.dmg.big { font-size: 40px; color: #ff9a3a; }
+@keyframes dmgpop { 0% { opacity: 0; transform: translate(-50%, -30%) scale(1.6); } 15% { opacity: 1; transform: translate(-50%, -60%) scale(1); } 100% { opacity: 0; transform: translate(calc(-50% + var(--dx)), -260%) scale(0.9); } }
+#oppMark { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
+#oppMark::before { content: ''; position: absolute; left: -9px; top: -26px; width: 14px; height: 14px; border: 3px solid var(--red); border-top: none; border-left: none; transform: rotate(45deg); filter: drop-shadow(0 0 4px rgba(255, 74, 94, 0.8)); }
+#oppArrow { position: absolute; left: 0; top: 0; width: 0; height: 0; display: none; }
+#oppArrow::before { content: ''; position: absolute; left: -16px; top: -14px; border-left: 30px solid var(--red); border-top: 14px solid transparent; border-bottom: 14px solid transparent; filter: drop-shadow(0 0 6px rgba(255, 74, 94, 0.9)); }
+#chase { position: absolute; top: 58%; left: 50%; transform: translateX(-50%); font-family: 'Bangers', cursive; font-size: 44px; color: var(--cyan); text-shadow: 0 3px 0 #000, 0 0 18px rgba(79, 195, 255, 0.9); animation: blink 0.3s infinite; white-space: nowrap; }
+#chase small { font-size: 18px; color: #fff; }
