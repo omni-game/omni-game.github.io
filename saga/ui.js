@@ -531,7 +531,9 @@
     radar.lineTo(R - 4, R + 4);
     radar.lineTo(R + 4, R + 4);
     radar.fill();
-    M.lockHint.classList.toggle('hidden', !!document.pointerLockElement || pauseOpen || ms.over || matchMedia('(pointer: coarse)').matches);
+    const noLock = ZB.lockFailed && ms.time < 6;
+    M.lockHint.textContent = ZB.lockFailed ? 'Steer: move the mouse away from the centre' : 'Click to take control';
+    M.lockHint.classList.toggle('hidden', (ZB.lockFailed ? !noLock : !!document.pointerLockElement) || pauseOpen || ms.over || matchMedia('(pointer: coarse)').matches);
   }
 
   // ---------------- lifecycle
@@ -581,9 +583,12 @@
   function requestLock() {
     if (!mission || matchMedia('(pointer: coarse)').matches) return;
     try {
-      const r = canvas.requestPointerLock && canvas.requestPointerLock();
-      if (r && r.catch) r.catch(() => {});
-    } catch (e) { /* not allowed without a gesture */ }
+      if (!canvas.requestPointerLock) return (ZB.lockFailed = true);
+      const r = canvas.requestPointerLock();
+      if (r && r.catch) r.catch((e) => { if (e && e.name !== 'NotAllowedError') ZB.lockFailed = true; });
+    } catch (e) {
+      ZB.lockFailed = true;
+    }
   }
   canvas.addEventListener('mousedown', () => {
     if (mission && !pauseOpen && !document.pointerLockElement) requestLock();

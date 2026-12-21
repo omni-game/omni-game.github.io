@@ -17,7 +17,25 @@
       look.y += e.movementY || 0;
     }
   });
+  // fallback when the page can't capture the mouse (e.g. embedded in a sandboxed frame):
+  // the cursor's distance from the screen centre sets the turn rate, like a flight-sim stick
+  const cur = { x: 0, y: 0, in: false };
+  let lastLook = performance.now();
+  addEventListener('mousemove', (e) => {
+    cur.x = (e.clientX / innerWidth) * 2 - 1;
+    cur.y = (e.clientY / innerHeight) * 2 - 1;
+    cur.in = true;
+  });
+  document.addEventListener('mouseleave', () => (cur.in = false));
+  document.addEventListener('pointerlockerror', () => (ZB.lockFailed = true));
   ZB.consumeLook = () => {
+    const now = performance.now(), dt = Math.min(0.05, (now - lastLook) / 1000);
+    lastLook = now;
+    if (!document.pointerLockElement && ZB.lockFailed && ZB.lookMode && cur.in) {
+      const dz = (v) => Math.sign(v) * Math.max(0, Math.abs(v) - 0.12) / 0.88;
+      look.x += dz(cur.x) * 900 * dt;
+      look.y += dz(cur.y) * 600 * dt;
+    }
     const o = { x: look.x * (ZB.mouseSens || 1), y: look.y * (ZB.mouseSens || 1) * (ZB.invertY ? -1 : 1) };
     look.x = look.y = 0;
     return o;
