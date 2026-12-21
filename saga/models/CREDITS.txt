@@ -1,0 +1,5 @@
+saga/mocap.js is generated from "Universal Animation Library [Standard]" by Quaternius (https://quaternius.com),
+released under CC0 1.0 Universal (public domain): https://creativecommons.org/publicdomain/zero/1.0/
+Retargeted onto the game's pose rig with saga/tools/retarget_ual.py. Credit is not required by CC0, but it is given here with thanks.
+
+All suits, enemies and environments in Aegis Protocol are generated procedurally in code (armor.js, shooter.js, stage.js).
