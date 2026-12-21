@@ -262,7 +262,7 @@
         dark: std(0x080808, 0.2),
       });
       // armour suits: the body underneath is a dark, slightly metallic flight suit
-      if (def.armor) M.skin = std(0x1c1f26, 0.5, 0.65);
+      if (def.armor) M.skin = ZB.armor.underMat();
       this.eyeMat = new T.MeshStandardMaterial({ color: c.eyes, roughness: 0.1, emissive: 0x000000 });
       this.base = { gi: M.gi.color.clone(), gi2: M.gi2.color.clone(), belt: M.belt.color.clone(), boots: M.boots.color.clone(), gold: M.gold.color.clone(), skin: M.skin.color.clone() };
       // ---- skeleton (bone order matches sculpt.js skin weights) ----
@@ -471,7 +471,8 @@
         const scorch = new T.Color(0x1c1a18);
         this.armorMats.paint.color.copy(this.armorBase.paint).lerp(scorch, d * 0.45);
         this.armorMats.trim.color.copy(this.armorBase.trim).lerp(scorch, d * 0.35);
-        this.armorMats.paint.roughness = 0.3 + d * 0.4;
+        this.armorMats.paint.roughness = 0.36 + d * 0.4;
+        this.armorMats.paint.clearcoat = 1 - d * 0.8; // the gloss burns off
       }
       for (const cm of this.clothMats) {
         cm.mat.color.copy(M[cm.key].color);

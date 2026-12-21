@@ -1941,20 +1941,46 @@
       this.scene = new T.Scene();
       this.cam = new T.PerspectiveCamera(40, 1, 0.1, 500);
       this.scene.add(new T.HemisphereLight(0xcfe3ff, 0x30263a, 0.4));
-      const d = new T.DirectionalLight(0xfff1e0, 2.1);
-      d.position.set(4, 8, 6);
-      const rim = new T.DirectionalLight(0x8fb8ff, 1.4);
+      const d = new T.DirectionalLight(0xfff1e0, 2.4);
+      d.position.set(3, 7, 5);
+      d.castShadow = true;
+      d.shadow.mapSize.set(1024, 1024);
+      d.shadow.bias = -0.0005;
+      d.shadow.normalBias = 0.02;
+      Object.assign(d.shadow.camera, { left: -3, right: 3, top: 4, bottom: -1, near: 1, far: 20 });
+      const rim = new T.DirectionalLight(0x8fd8ff, 2.2);
       rim.position.set(-5, 4, -6);
-      this.scene.add(d, rim);
-      // studio environment for reflections
+      const rim2 = new T.DirectionalLight(0xffd0a0, 0.9);
+      rim2.position.set(6, 2, -4);
+      this.scene.add(d, rim, rim2);
+      // hangar studio for reflections: dark room, overhead strip lights and tall softboxes,
+      // so painted metal shows long specular streaks the way a real car or suit does under studio light
       const env = new T.Scene();
-      env.add(new T.Mesh(new T.SphereGeometry(10, 24, 12), new T.ShaderMaterial({ side: T.BackSide, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying vec3 p; void main(){ float y = normalize(p).y; gl_FragColor = vec4(mix(vec3(0.08,0.05,0.15), vec3(0.9,0.85,1.0), smoothstep(-0.3, 1.0, y)), 1.0); }' })));
+      env.add(new T.Mesh(new T.SphereGeometry(10, 24, 12), new T.ShaderMaterial({ side: T.BackSide, vertexShader: 'varying vec3 p; void main(){ p = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.0); }', fragmentShader: 'varying vec3 p; void main(){ float y = normalize(p).y; gl_FragColor = vec4(mix(vec3(0.03,0.035,0.045), vec3(0.16,0.18,0.21), smoothstep(-0.4, 0.9, y)), 1.0); }' })));
+      const panelMat = (k, c) => new T.MeshBasicMaterial({ color: new T.Color(c || 0xffffff).multiplyScalar(k), side: T.DoubleSide });
+      const box = (w, h, x, y, z, k, c) => {
+        const m = new T.Mesh(new T.PlaneGeometry(w, h), panelMat(k, c));
+        m.position.set(x, y, z);
+        m.lookAt(0, 1, 0);
+        env.add(m);
+      };
+      box(2.2, 5, 5, 2, 4, 6);
+      box(2.2, 5, -6, 2, 2, 3.5, 0xcfe8ff);
+      box(1.4, 4, -2, 2, -7, 4, 0x9fdcff);
+      box(1.4, 4, 6, 1, -5, 2.5, 0xffe0c0);
+      for (let i = -2; i <= 2; i++) box(0.4, 9, i * 2.2, 7, 0, 5);
+      box(14, 2, 0, -2.5, 0, 0.25, 0x8090a0);
       const pm = new T.PMREMGenerator(renderer);
-      this.scene.environment = pm.fromScene(env, 0.04).texture;
+      this.scene.environment = pm.fromScene(env, 0.02).texture;
       pm.dispose();
-      const floor = new T.Mesh(new T.CircleGeometry(3.2, 40), new T.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.08 }));
+      const floor = new T.Mesh(new T.CircleGeometry(4, 48), new T.ShadowMaterial({ opacity: 0.45 }));
       floor.rotation.x = -Math.PI / 2;
-      this.scene.add(floor);
+      floor.position.y = 0.2;
+      floor.receiveShadow = true;
+      const ring = new T.Mesh(new T.RingGeometry(1.15, 1.18, 64), new T.MeshBasicMaterial({ color: 0x29d4ff, transparent: true, opacity: 0.35 }));
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.205;
+      this.scene.add(floor, ring);
       this.models = [];
       this.t = 0;
       this.fx = new FX(this.scene);
@@ -1979,6 +2005,7 @@
         const model = new ZB.Model(ZB.byId(o.id), o.form || 0, o.costume);
         model.root.position.set(o.x || 0, 0.2, 0);
         model.root.rotation.y = o.yaw || 0;
+        model.root.traverse((m) => m.isMesh && !m.material.transparent && (m.castShadow = true));
         model.setPose(o.pose || 'idle');
         if (o.suitUp && ZB.armor) ZB.armor.suitUp(model);
         this.scene.add(model.root);

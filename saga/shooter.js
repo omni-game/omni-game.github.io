@@ -6,7 +6,7 @@
   const v3 = () => new T.Vector3();
   const rand = (a, b) => a + Math.random() * (b - a);
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const t1 = v3(), t2 = v3(), t3 = v3(), t4 = v3();
+  const t1 = v3(), t2 = v3(), t3 = v3(), t4 = v3(), t5 = v3(), t6 = v3();
   const UP = new T.Vector3(0, 1, 0);
   const ARENA = 220;
   // closest distance from point c to the segment a -> b (swept hit tests so fast shots can't tunnel)
@@ -29,9 +29,12 @@
   const EM = {};
   function em() {
     if (EM.body) return EM;
-    EM.body = metal(0x2a2c33, 0.35, 0.85);
-    EM.dark = metal(0x14151a, 0.5, 0.7);
-    EM.armor = metal(0x3a3d45, 0.3, 0.8);
+    // Collective hardware: gunmetal plating with panel seams and a worn clear coat (same maps as the suits)
+    const P = ZB.armor.panelMaps();
+    const plate = (c, r) => new T.MeshPhysicalMaterial({ color: c, metalness: 0.75, roughness: r, clearcoat: 0.6, clearcoatRoughness: 0.25, map: P.map, bumpMap: P.bump, bumpScale: 0.01 });
+    EM.body = plate(0x34373f, 0.38);
+    EM.dark = metal(0x15161b, 0.5, 0.75);
+    EM.armor = plate(0x484c55, 0.32);
     EM.red = glow(0xff2a3a, 3);
     EM.amber = glow(0xffa020, 2.5);
     EM.rotor = new T.MeshBasicMaterial({ color: 0x9aa0aa, transparent: true, opacity: 0.35, depthWrite: false });
@@ -146,6 +149,11 @@
       sc.far = 300;
       this.scene.add(this.sun, this.sun.target);
       this.fx = new ZB.FX(this.scene);
+      // aerial perspective: distant structures fade into the haze
+      if (this.scene.fog) {
+        this.scene.fog.near = 90;
+        this.scene.fog.far = 650;
+      }
       this.post = ZB.quality === 'low' ? null : ZB.post || (ZB.post = new ZB.Post(renderer));
       // ---- player suit
       const lvl = (k) => this.up[k] || 0;
@@ -297,6 +305,12 @@
       if (boosting) {
         spd *= 2.1;
         P.energy -= 22 * dt;
+        // exhaust wake from the boot thrusters
+        if (Math.random() < dt * 40) for (const l of P.model.legs) {
+          l.kn.getWorldPosition(t5);
+          t5.y -= 0.45;
+          this.fx.smokeAt(t5, t6.copy(P.vel).multiplyScalar(-0.15), new T.Color(0xb8c0c8), 0.35, 0.7, 1.4);
+        }
       }
       want.multiplyScalar(spd);
       P.vel.lerp(want, 1 - Math.exp(-dt * (boosting ? 3.2 : 4.5)));
@@ -306,6 +320,24 @@
         P.vel.y = Math.max(0, P.vel.y);
       }
       P.pos.y = Math.min(P.pos.y, 120);
+      // solid scenery: slide along buildings, rocks and pillars instead of passing through them
+      for (const pr of this.props) {
+        if (!pr.alive || P.pos.y > pr.y1 + 0.5) continue;
+        const dx = P.pos.x - pr.x, dz = P.pos.z - pr.z, d = Math.hypot(dx, dz), min = pr.r + 0.8;
+        if (d < min && d > 1e-4) {
+          P.pos.x = pr.x + (dx / d) * min;
+          P.pos.z = pr.z + (dz / d) * min;
+          const vn = (P.vel.x * dx + P.vel.z * dz) / d;
+          if (vn < 0) {
+            P.vel.x -= (vn * dx) / d;
+            P.vel.z -= (vn * dz) / d;
+            if (vn < -25) {
+              this.shake = Math.max(this.shake, 0.5);
+              ZB.audio.play('hit');
+            }
+          }
+        }
+      }
       const h = Math.hypot(P.pos.x, P.pos.z);
       if (h > ARENA) P.pos.multiplyScalar(ARENA / h).setY(P.pos.y);
       // ---- energy, missiles, overdrive
@@ -341,6 +373,7 @@
         arm.fist.getWorldPosition(t2);
         const dir = t3.subVectors(aimPoint, t2).normalize();
         this.fireBolt(t2, dir, 140, 26 * S.rep * od, this.def.armor.glow, 'rep');
+        this.fx.light(t2, this.def.armor.glow, 3, 9, 0.07);
         P.pose = P.hand ? 'blast' : 'blast2';
         P.poseT = 0.2;
         ZB.audio.play('blast');
@@ -503,7 +536,7 @@
       }
       // falling wreck
       e.fall = { vy: 0, spin: v3().set(rand(-3, 3), rand(-3, 3), rand(-3, 3)) };
-      setTimeout(() => this.scene.remove(e.g), 2500);
+      setTimeout(() => this.scene.remove(e.g), 9000);
     }
     hurtPlayer(dmg, from) {
       const P = this.p;
@@ -547,6 +580,9 @@
             e.g.rotation.x += e.fall.spin.x * dt;
             e.g.rotation.z += e.fall.spin.z * dt;
             if (Math.random() < dt * 30) this.fx.smokeAt(e.pos, t1.set(0, 2, 0), new T.Color(0x333333), 1.2, 1.2, 1);
+          } else if (Math.random() < dt * 8) {
+            this.fx.smokeAt(e.pos, t1.set(rand(-0.5, 0.5), 3, rand(-0.5, 0.5)), new T.Color(0x2a2826), 1.4 * e.d.size, 2.5, 1.6);
+            if (Math.random() < 0.3) this.fx.spawn(t2.copy(e.pos).setY(e.pos.y + 0.5), t3.set(0, 2, 0), 0xff8030, 0.5 * e.d.size, 0.4);
           }
           continue;
         }
@@ -751,6 +787,10 @@
         cam.position.copy(this.camPos);
         cam.lookAt(t4.copy(this.camPos).add(fwd));
       }
+      // slight handheld drift + buffeting that grows with speed
+      const sp = this.p.vel.length(), tt = this.time;
+      cam.position.y += Math.sin(tt * 1.3) * 0.03 + Math.sin(tt * 23) * 0.004 * Math.min(1, sp / 40);
+      cam.rotateZ(Math.sin(tt * 0.7) * 0.006 + Math.sin(tt * 17) * 0.002 * Math.min(1, sp / 40));
       if (this.shake > 0) {
         cam.position.add(t4.set(rand(-1, 1), rand(-1, 1), rand(-1, 1)).multiplyScalar(this.shake * 0.25));
         this.shake = Math.max(0, this.shake - dt * 3);

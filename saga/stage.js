@@ -109,7 +109,7 @@
       const big = ZB.tex.fbm(ZB.tex.noise, x * 0.004 + 50, z * 0.004 + 50, 1e6, 5);
       let y = 0;
       if (r > 200) y = Math.pow((r - 200) / 600, 1.6) * 260 * (0.4 + big) + (big - 0.5) * 12;
-      else if (st.props !== 'arena') y = (big - 0.5) * 0.25 * Math.max(0, (r - 60) / 140);
+      else if (st.props !== 'arena' && st.props !== 'city') y = (big - 0.5) * 0.25 * Math.max(0, (r - 60) / 140);
       if (st.props === 'arena' && r < 52) y = 0;
       else if (st.props === 'arena') y -= 2.5;
       pos.setY(i, y);
@@ -184,37 +184,129 @@
         addProp(m, x, z, s, 0, s * 1.2, 0x7a4022);
       });
     } else if (st.props === 'city') {
-      const palette = [0x8a9099, 0xa39d92, 0x6f757e, 0xb8b1a3, 0x7d6f63];
-      ring(56, 34, 220, (x, z, i) => {
-        const h = rand(12, 48), w = rand(8, 14), d = rand(8, 14), c = palette[i % palette.length];
-        const f = ZB.tex.facade(c);
-        const map = f.map.clone(), em = f.em.clone();
-        map.needsUpdate = em.needsUpdate = true;
-        map.repeat.set(Math.round(w / 6), Math.round(h / 10));
-        em.repeat.copy(map.repeat);
-        const mat = new T.MeshStandardMaterial({ map, emissiveMap: em, emissive: 0xffffff, emissiveIntensity: 0.9, roughness: 0.7, metalness: 0.1 });
+      // a downtown on a street grid: reflective glass towers in the core, concrete offices around them
+      groundMat.color.setScalar(0.5);
+      const facadeTex = (glass) => {
+        // colour map + packed roughness (G) / metalness (B) so glass reflects and frames don't
+        const N = 256, c = document.createElement('canvas'), r = document.createElement('canvas');
+        c.width = c.height = r.width = r.height = N;
+        const g = c.getContext('2d'), gr = r.getContext('2d');
+        const floors = 3, bays = 4, fh = N / floors, bw = N / bays;
+        g.fillStyle = glass ? '#7d93a3' : '#8a8780';
+        g.fillRect(0, 0, N, N);
+        gr.fillStyle = glass ? 'rgb(0,22,255)' : 'rgb(0,215,10)';
+        gr.fillRect(0, 0, N, N);
+        for (let f = 0; f < floors; f++) {
+          const y = f * fh;
+          if (glass) {
+            // spandrel band + thin mullions
+            g.fillStyle = '#5a646c';
+            g.fillRect(0, y + fh - 14, N, 14);
+            gr.fillStyle = 'rgb(0,90,140)';
+            gr.fillRect(0, y + fh - 14, N, 14);
+            for (let b = 0; b < bays; b++) {
+              const tint = 0.9 + Math.random() * 0.2;
+              g.fillStyle = `rgba(${120 * tint | 0},${145 * tint | 0},${165 * tint | 0},0.35)`;
+              g.fillRect(b * bw + 2, y + 2, bw - 4, fh - 18);
+            }
+            g.fillStyle = '#3c4248';
+            for (let b = 0; b <= bays; b++) g.fillRect(b * bw - 1.5, y, 3, fh);
+            gr.fillStyle = 'rgb(0,120,120)';
+            for (let b = 0; b <= bays; b++) gr.fillRect(b * bw - 1.5, y, 3, fh);
+          } else {
+            // punched windows in a concrete frame
+            for (let b = 0; b < bays; b++) {
+              const x = b * bw + 9, w = bw - 18, yy = y + 14, h = fh - 30;
+              g.fillStyle = '#1c2530';
+              g.fillRect(x, yy, w, h);
+              g.fillStyle = 'rgba(150,170,190,0.25)';
+              g.fillRect(x, yy, w, h * 0.35);
+              gr.fillStyle = 'rgb(0,25,200)';
+              gr.fillRect(x, yy, w, h);
+              g.fillStyle = 'rgba(0,0,0,0.25)';
+              g.fillRect(x - 2, yy + h, w + 4, 4);
+            }
+          }
+        }
+        // grime streaks
+        for (let i = 0; i < 40; i++) {
+          g.fillStyle = `rgba(0,0,0,${Math.random() * 0.08})`;
+          g.fillRect(Math.random() * N, Math.random() * N, 2 + Math.random() * 6, 30 + Math.random() * 120);
+        }
+        const map = new T.CanvasTexture(c), rm = new T.CanvasTexture(r);
+        map.encoding = T.sRGBEncoding;
+        for (const t of [map, rm]) {
+          t.wrapS = t.wrapT = T.RepeatWrapping;
+          t.anisotropy = 8;
+        }
+        return { map, rm };
+      };
+      const gT = facadeTex(true), cT = facadeTex(false);
+      const glassMats = [0x9fb4c8, 0x8fa8a0, 0xb4b8c8].map((col) => new T.MeshStandardMaterial({ color: col, map: gT.map, roughnessMap: gT.rm, metalnessMap: gT.rm, roughness: 1, metalness: 1, envMapIntensity: 1.4 }));
+      const concMats = [0xd8d2c8, 0xc0c4c8, 0xc8b8a8].map((col) => new T.MeshStandardMaterial({ color: col, map: cT.map, roughnessMap: cT.rm, metalnessMap: cT.rm, roughness: 1, metalness: 1 }));
+      const roofMat = new T.MeshStandardMaterial({ color: 0x55585c, roughness: 0.9, map: tex.map });
+      const hvacMat = new T.MeshStandardMaterial({ color: 0x9a9ea2, roughness: 0.5, metalness: 0.6 });
+      // box whose UVs tile one texture repeat per 3 floors (10 m) x 4 bays (12 m)
+      const tower = (w, h, d) => {
+        const g = new T.BoxGeometry(w, h, d), uv = g.attributes.uv;
+        const faceW = [d, d, w, w, w, w], faceH = [h, h, d, d, h, h];
+        for (let f = 0; f < 6; f++) for (let k = 0; k < 4; k++) {
+          const i = f * 4 + k;
+          uv.setXY(i, uv.getX(i) * Math.max(1, Math.round(faceW[f] / 12)), uv.getY(i) * Math.max(1, Math.round(faceH[f] / 10)));
+        }
+        return g;
+      };
+      const SP = 30;
+      for (let gx = -8; gx <= 8; gx++) for (let gz = -8; gz <= 8; gz++) {
+        const x = gx * SP + 15, z = gz * SP + 15, r = Math.hypot(x, z);
+        if (r < 40 || r > 225 || Math.random() < 0.18) continue;
+        const core = Math.max(0, 1 - r / 200);
+        const glass = Math.random() < 0.25 + core * 0.6;
+        const w = rand(14, 22), d = rand(14, 22);
+        const h = Math.round((glass ? rand(30, 70) + core * 60 : rand(12, 36)) / 3.3) * 3.3;
+        const mat = (glass ? glassMats : concMats)[(gx * 7 + gz * 3 + 99) % 3];
         const g = new T.Group();
-        const body = new T.Mesh(new T.BoxGeometry(w, h, d), mat);
+        const body = new T.Mesh(tower(w, h, d), [mat, mat, roofMat, roofMat, mat, mat]);
         body.position.y = h / 2;
         g.add(body);
-        const roofMat = new T.MeshStandardMaterial({ color: 0x4a4d52, roughness: 0.9 });
-        const roof = new T.Mesh(new T.BoxGeometry(w + 0.6, 0.8, d + 0.6), roofMat);
-        roof.position.y = h + 0.4;
-        g.add(roof);
-        if (Math.random() < 0.5) {
-          const box = new T.Mesh(new T.BoxGeometry(w * 0.3, 2.2, d * 0.3), roofMat);
-          box.position.set(rand(-w / 4, w / 4), h + 1.6, rand(-d / 4, d / 4));
-          g.add(box);
+        if (glass && Math.random() < 0.5) {
+          // setback crown
+          const h2 = Math.round(rand(8, 20) / 3.3) * 3.3;
+          const top = new T.Mesh(tower(w * 0.7, h2, d * 0.7), [mat, mat, roofMat, roofMat, mat, mat]);
+          top.position.y = h + h2 / 2;
+          g.add(top);
         }
-        // rubble pile at the base
-        const pile = new T.Mesh(displace(new T.IcosahedronGeometry(3, 2), 1.5, 0.5, i), new T.MeshStandardMaterial({ color: c, roughness: 0.95, map: tex.map }));
-        pile.position.set(w / 2, 0.2, rand(-d / 3, d / 3));
-        pile.scale.set(1, 0.45, 1);
-        g.add(pile);
+        const nb = 1 + Math.floor(Math.random() * 3);
+        for (let k = 0; k < nb; k++) {
+          const b = new T.Mesh(new T.BoxGeometry(rand(2, 4), rand(1.2, 2.4), rand(2, 4)), hvacMat);
+          b.position.set(rand(-w / 4, w / 4), h + 0.8, rand(-d / 4, d / 4));
+          g.add(b);
+        }
+        if (Math.random() < 0.2) {
+          const ant = new T.Mesh(new T.CylinderGeometry(0.12, 0.2, rand(6, 14), 6), hvacMat);
+          ant.position.set(0, h + 5, 0);
+          g.add(ant);
+        }
         g.position.set(x, 0, z);
-        g.rotation.y = rand(0, 3);
-        addProp(g, x, z, Math.max(w, d) * 0.6, 0, h, c);
-      });
+        addProp(g, x, z, Math.max(w, d) * 0.6, 0, h, mat.color.getHex());
+      }
+      // streets: dark asphalt strips with lane markings along the grid
+      const road = new T.MeshStandardMaterial({ color: 0x2a2c2f, roughness: 0.92 });
+      const lane = new T.MeshBasicMaterial({ color: 0xc8c4b0 });
+      for (let i = -8; i <= 9; i++) {
+        const o = i * SP;
+        for (const rot of [0, Math.PI / 2]) {
+          const st2 = new T.Mesh(new T.PlaneGeometry(9, 470), road);
+          st2.rotation.set(-Math.PI / 2, 0, rot);
+          st2.position.set(rot ? 0 : o, 0.06, rot ? o : 0);
+          st2.receiveShadow = true;
+          scene.add(st2);
+          const mk = new T.Mesh(new T.PlaneGeometry(0.25, 470), lane);
+          mk.rotation.set(-Math.PI / 2, 0, rot);
+          mk.position.set(rot ? 0 : o, 0.08, rot ? o : 0);
+          scene.add(mk);
+        }
+      }
     } else if (st.props === 'ice') {
       const iceMat = new T.MeshStandardMaterial({ color: 0xbfe4ff, roughness: 0.08, metalness: 0.05, transparent: true, opacity: 0.9, envMapIntensity: 1.6 });
       ring(42, 25, 210, (x, z, i) => {
