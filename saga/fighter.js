@@ -261,6 +261,8 @@
         white: std(0xf7f7f7, 0.12),
         dark: std(0x080808, 0.2),
       });
+      // armour suits: the body underneath is a dark, slightly metallic flight suit
+      if (def.armor) M.skin = std(0x1c1f26, 0.5, 0.65);
       this.eyeMat = new T.MeshStandardMaterial({ color: c.eyes, roughness: 0.1, emissive: 0x000000 });
       this.base = { gi: M.gi.color.clone(), gi2: M.gi2.color.clone(), belt: M.belt.color.clone(), boots: M.boots.color.clone(), gold: M.gold.color.clone(), skin: M.skin.color.clone() };
       // ---- skeleton (bone order matches sculpt.js skin weights) ----
@@ -307,6 +309,7 @@
       M.mouth = std(0x3a1416, 0.6);
       M.teeth = std(0xf2efe6, 0.3);
       for (const p of md.parts) {
+        if (def.armor && p.mat !== 'skin') continue; // plating replaces the clothes
         const g = new T.BufferGeometry();
         g.setAttribute('position', new T.BufferAttribute(p.pos, 3));
         g.setAttribute('normal', new T.BufferAttribute(p.nrm, 3));
@@ -346,10 +349,12 @@
         this.root.add(mesh);
         mesh.bind(this.skeleton, mesh.matrixWorld);
         // ink outline (thinner on hands so fingers stay readable)
-        const ol = new T.SkinnedMesh(g, outlineMat(/^hand/.test(p.name) ? 0.0022 : p.name === 'head' ? 0.0035 : 0.005, p.tear ? mat.userData.uTear : null));
-        ol.frustumCulled = false;
-        this.root.add(ol);
-        ol.bind(this.skeleton, ol.matrixWorld);
+        if (!def.armor) {
+          const ol = new T.SkinnedMesh(g, outlineMat(/^hand/.test(p.name) ? 0.0022 : p.name === 'head' ? 0.0035 : 0.005, p.tear ? mat.userData.uTear : null));
+          ol.frustumCulled = false;
+          this.root.add(ol);
+          ol.bind(this.skeleton, ol.matrixWorld);
+        }
         if (p.morphs && p.morphs.length) {
           mesh.morphTargetDictionary = {};
           p.morphs.forEach((m, i) => (mesh.morphTargetDictionary[m.name] = i));
@@ -375,7 +380,7 @@
         mesh.renderOrder = 3;
         return { pivot, mesh, m };
       };
-      for (const s of md.noFace ? [] : [-1, 1]) {
+      for (const s of md.noFace || def.armor ? [] : [-1, 1]) {
         // viewer's right eye is the character's left (s = 1); the texture is drawn for that side
         const e = decal(s * 0.064, 0.008, 0.09, 0.0675, ZB.face.eye('open', c.eyes), s < 0);
         e.s = s;
@@ -384,10 +389,11 @@
         b.s = s;
         this.face.brows.push(b);
       }
-      if (!md.noFace) this.face.mouth = decal(0, -0.094, 0.05, 0.0375, ZB.face.mouth('neutral'));
+      if (!md.noFace && !def.armor) this.face.mouth = decal(0, -0.094, 0.05, 0.0375, ZB.face.mouth('neutral'));
       this.hairStyle = def.hair;
       // Blender-built models carry their own sculpted hair
-      this.hair = md.glb ? grp(0, 0, 0, this.head) : buildHair(def.hair, this.head, M.hair, def, M);
+      this.hair = md.glb || def.armor ? grp(0, 0, 0, this.head) : buildHair(def.hair, this.head, M.hair, def, M);
+      if (def.armor) ZB.armor.build(this, J, ZB.paintFor(def, costume), def);
       // ink outlines on rigid hair pieces
       const hairMeshes = [];
       this.hair.traverse((o) => o.isMesh && o.material !== M.dark && hairMeshes.push(o));
@@ -433,6 +439,11 @@
       this.eyeMat.emissiveIntensity = i > 0 ? 0.8 : 0;
       this.hair.scale.setScalar(f.hairScale || 1);
       this.auraU.uColor.value.setHex(f.aura);
+      if (this.armorMats) {
+        // power modes recolour the visor, core, repulsors and thruster flames
+        this.armorMats.glow.color.setHex(i === 0 ? ZB.paintFor(this.def, null).glow : f.hair).multiplyScalar(2.6);
+        this.armorMats.flame.color.copy(this.armorMats.glow.color).lerp(new T.Color(2, 2, 2), 0.4);
+      }
       this.auraU.uColor2.value.setHex(f.aura2 == null ? f.aura : f.aura2);
       // glowing halo behind the head for divine forms
       if (!this.halo) {
@@ -454,6 +465,14 @@
       M.skin.color.copy(this.base.skin).lerp(new T.Color(0x8a5a4c), d * 0.15);
       const rip = Math.max(0, (d - 0.2) / 0.8);
       for (const tm of this.texMats || []) tm.color.setRGB(1, 1, 1).lerp(dirt, d * 0.3);
+      if (this.armorMats) {
+        // armour scorches and loses its sheen as it takes hits
+        if (!this.armorBase) this.armorBase = { paint: this.armorMats.paint.color.clone(), trim: this.armorMats.trim.color.clone() };
+        const scorch = new T.Color(0x1c1a18);
+        this.armorMats.paint.color.copy(this.armorBase.paint).lerp(scorch, d * 0.45);
+        this.armorMats.trim.color.copy(this.armorBase.trim).lerp(scorch, d * 0.35);
+        this.armorMats.paint.roughness = 0.3 + d * 0.4;
+      }
       for (const cm of this.clothMats) {
         cm.mat.color.copy(M[cm.key].color);
         cm.mat.userData.uTear.value = rip > 0 ? 0.18 + rip * 0.3 * cm.tear : 0;
@@ -548,8 +567,11 @@
       this.hair.rotation.x = Math.sin(this.t * 7) * 0.02 * (0.3 + this.auraPower);
       this.auraPower += (aura - this.auraPower) * (1 - Math.exp(-dt * 8));
       this.auraU.uTime.value = this.t;
+      if (this.armorMats) {
+        ZB.armor.update(this, dt, this.thrust || 0);
+      }
       if (this.halo && this.halo.visible) this.halo.rotation.z = this.t * 0.6;
-      this.auraU.uPower.value = this.auraPower;
+      this.auraU.uPower.value = this.auraPower * (this.armorMats ? 0.4 : 1);
       this.aura.visible = this.auraPower > 0.02;
       const fl = 1 + Math.sin(this.t * 31) * 0.02 + this.auraPower * 0.22;
       this.aura.scale.set(fl, 1.55 * fl, fl);

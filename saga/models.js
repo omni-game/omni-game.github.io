@@ -58,7 +58,7 @@
 
   // ---- Blender-built models (.glb): converted to the same part format as sculpted meshes
   // Fighters listed here load their hand-built model; everyone else is sculpted procedurally.
-  ZB.GLB = { kairo: 'models/kairo.glb', brax: 'models/brax.glb', nyx: 'models/nyx.glb' };
+  ZB.GLB = {}; // optional hand-made meshes per id (none: the armoured suits are sculpted + plated at runtime)
   // bone names are compared lower-cased with punctuation removed ('sh.R' -> 'shr', 'upperarm_r' -> 'upperarmr')
   const CORE = { tilt: 0, chest: 1, head: 2, shr: 3, shl: 4, elr: 5, ell: 6, fistr: 7, fistl: 8, hipr: 9, hipl: 10, knr: 11, knl: 12 };
   const MERGE = {

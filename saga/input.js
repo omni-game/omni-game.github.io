@@ -9,6 +9,19 @@
     rush: ['KeyF', 'KeyJ', 'Mouse0'], smash: ['KeyG', 'KeyK', 'Mouse1'], blast: ['KeyR', 'KeyL', 'Mouse2'], charge: ['KeyE', 'KeyI'], guard: ['KeyQ', 'KeyO'], mod: ['KeyX', 'KeyU'], transform: ['KeyZ', 'KeyT', 'KeyH'], pause: ['Escape', 'KeyP'],
   };
   const touch = { mx: 0, mz: 0 };
+  // ---- mouse look (pointer lock) for flight missions; arrow keys look instead of move while ZB.lookMode is on
+  const look = { x: 0, y: 0 };
+  addEventListener('mousemove', (e) => {
+    if (document.pointerLockElement) {
+      look.x += e.movementX || 0;
+      look.y += e.movementY || 0;
+    }
+  });
+  ZB.consumeLook = () => {
+    const o = { x: look.x * (ZB.mouseSens || 1), y: look.y * (ZB.mouseSens || 1) * (ZB.invertY ? -1 : 1) };
+    look.x = look.y = 0;
+    return o;
+  };
   const touchBtn = {};
   let prev = {};
   addEventListener('keydown', (e) => {
@@ -54,15 +67,23 @@
       transform: k('transform') || b(14) || b(15) || touchBtn.transform,
       pause: k('pause') || b(9),
     };
-    let mx = (k('right') ? 1 : 0) - (k('left') ? 1 : 0) + touch.mx;
-    let mz = (k('up') ? 1 : 0) - (k('down') ? 1 : 0) + touch.mz;
+    const kk = (c) => keys.has(c);
+    const arrows = !ZB.lookMode;
+    let mx = (kk('KeyD') || (arrows && kk('ArrowRight')) ? 1 : 0) - (kk('KeyA') || (arrows && kk('ArrowLeft')) ? 1 : 0) + touch.mx;
+    let mz = (kk('KeyW') || (arrows && kk('ArrowUp')) ? 1 : 0) - (kk('KeyS') || (arrows && kk('ArrowDown')) ? 1 : 0) + touch.mz;
+    let lookX = ZB.lookMode ? (kk('ArrowRight') ? 1 : 0) - (kk('ArrowLeft') ? 1 : 0) : 0;
+    let lookY = ZB.lookMode ? (kk('ArrowDown') ? 1 : 0) - (kk('ArrowUp') ? 1 : 0) : 0;
+    if (g && ZB.lookMode) {
+      lookX += dz(g.axes[2]);
+      lookY += dz(g.axes[3]);
+    }
     if (g) {
       mx += dz(g.axes[0]);
       mz -= dz(g.axes[1]);
     }
     const len = Math.hypot(mx, mz);
     if (len > 1) { mx /= len; mz /= len; }
-    const out = { mx, mz };
+    const out = { mx, mz, lookX, lookY };
     for (const n in held) {
       out[n] = !!held[n];
       out[n + 'P'] = !!held[n] && !prev[n];

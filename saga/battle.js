@@ -291,6 +291,8 @@
     kairo: { press: 0.6 }, rhen: { press: 0.72, guard: 0.8 }, mira: { press: 0.7, guard: 1.2 }, nx9: { press: 0.3, blast: 1.8 },
     zorath: { press: 0.4, blast: 1.5, sup: 1.4 }, kragor: { press: 0.9, guard: 0.5 }, mogra: { press: 0.8, guard: 0.7 },
     valdris: { press: 0.5, guard: 1.5, sup: 1.3 }, oriel: { press: 0.55, guard: 1.8 }, brax: { press: 0.8 }, nyx: { press: 0.35, blast: 1.6 },
+    sentinel: { press: 0.55, blast: 1.3 }, bastion: { press: 0.85, guard: 0.7, sup: 1.2 }, wraith: { press: 0.8, guard: 1.4 }, valkyrie: { press: 0.4, blast: 1.8 },
+    warden: { press: 0.5, guard: 1.8 }, obsidian: { press: 0.7, blast: 1.3, sup: 1.4 },
   };
   // ------------------------------------------------------------------
   class AI {
@@ -524,6 +526,8 @@
       this.camPos = v3().set(0, 5, -32);
       this.camLook = v3();
       this.intro = 2.2;
+      // armoured suits assemble on the pilots during the intro
+      for (const f of [this.p1, this.p2]) if (f.model.armorMats) ZB.armor.suitUp(f.model);
       this.stats = { superFinish: false, time: 0 };
     }
     makeFighter(o, team, z) {
@@ -1838,6 +1842,8 @@
       const lc = m.form.lightning;
       if (lc && s !== 'ko' && Math.random() < (dt || 0) * (s === 'charge' || s === 'transform' ? 30 : 9)) this.fx.bolt(f.c, lc, 1.3 * m.root.scale.y);
       if (m.form.particles && s !== 'ko') this.fx.formParticles(m.form, f.c, dt || 0, s === 'charge' || s === 'transform' ? 3 : 1);
+      // thrusters burn while airborne or dashing
+      m.thrust = f.pos.y > 0.3 || (f.vel && Math.hypot(f.vel.x, f.vel.z) > 14) ? Math.min(1, 0.35 + (f.vel ? f.vel.length() / 40 : 0)) : 0;
       m.update(dt || 0.0001, aura);
     }
     updateCamera(dt) {
@@ -1974,6 +1980,7 @@
         model.root.position.set(o.x || 0, 0.2, 0);
         model.root.rotation.y = o.yaw || 0;
         model.setPose(o.pose || 'idle');
+        if (o.suitUp && ZB.armor) ZB.armor.suitUp(model);
         this.scene.add(model.root);
         return { model, o };
       });
@@ -1999,7 +2006,7 @@
           model.setClip(o.clip, ZB.CLIPS[o.clip] && ZB.CLIPS[o.clip].loop ? o.clipT : Math.min(1, o.clipT));
         } else if (o.pose !== 'charge') model.setPose(o.pose || 'idle');
         model.update(dt, o.aura == null ? (o.form > 0 ? 0.5 : 0.25) : o.aura);
-        if (Math.random() < dt * 12) this.fx.spawn(t1.set((o.x || 0) + rand(-1, 1), rand(0, 0.5), rand(-1, 1)), t2.set(0, rand(2, 5), 0), model.form.aura, rand(0.2, 0.5), 0.8);
+        if (!model.armorMats && Math.random() < dt * 12) this.fx.spawn(t1.set((o.x || 0) + rand(-1, 1), rand(0, 0.5), rand(-1, 1)), t2.set(0, rand(2, 5), 0), model.form.aura, rand(0.2, 0.5), 0.8);
       }
       this.fx.update(dt);
       const c = this.r.domElement, w = c.clientWidth, h = c.clientHeight;
@@ -2014,6 +2021,7 @@
   }
 
   ZB.Battle = Battle;
+  ZB.FX = FX;
   ZB.Showcase = Showcase;
   ZB.KI_MAX = KI_MAX;
   ZB.SKILL_MAX = SKILL_MAX;
